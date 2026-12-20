@@ -22,3 +22,12 @@ const List<ExpenseCategory> kCategories = [
   ExpenseCategory('Entertainment', Icons.movie, Color(0xFF7E57C2)),
   ExpenseCategory('Other', Icons.more_horiz, Color(0xFF78909C)),
 ];
+
+
+/// Finds a category by its name (falls back to "Other").
+ExpenseCategory categoryByName(String name) {
+  return kCategories.firstWhere(
+    (c) => c.name == name,
+    orElse: () => kCategories.last,
+  );
+}
