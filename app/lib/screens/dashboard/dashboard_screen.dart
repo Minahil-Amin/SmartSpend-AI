@@ -1,80 +1,204 @@
 import 'package:flutter/material.dart';
+import 'package:intl/intl.dart';
 import '../../core/constants.dart';
+import '../../core/formatters.dart';
+import '../../models/expense.dart';
+import '../../services/expense_service.dart';
+import '../../widgets/category_pie_chart.dart';
 import '../../widgets/empty_state.dart';
+import '../../widgets/expense_tile.dart';
+import '../add_expense/add_expense_screen.dart';
 
-class DashboardScreen extends StatelessWidget {
+class DashboardScreen extends StatefulWidget {
   const DashboardScreen({super.key});
+
+  @override
+  State<DashboardScreen> createState() => _DashboardScreenState();
+}
+
+class _DashboardScreenState extends State<DashboardScreen> {
+  late final Stream<List<Expense>> _stream = expenseService.watchExpenses();
+
+  void _openEdit(Expense e) {
+    Navigator.push(
+      context,
+      MaterialPageRoute(builder: (_) => AddExpenseScreen(existing: e)),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final text = Theme.of(context).textTheme;
+
+    return Scaffold(
+      appBar: AppBar(title: const Text(AppConstants.appName)),
+      body: StreamBuilder<List<Expense>>(
+        stream: _stream,
+        builder: (context, snapshot) {
+          if (snapshot.hasError) {
+            return Center(child: Text('Error: ${snapshot.error}'));
+          }
+          if (!snapshot.hasData) {
+            return const Center(child: CircularProgressIndicator());
+          }
+
+          final all = snapshot.data!;
+          final now = DateTime.now();
+
+          // Only this month's expenses
+          final thisMonth = all
+              .where((e) => e.date.year == now.year && e.date.month == now.month)
+              .toList();
+
+          final total = thisMonth.fold<double>(0, (sum, e) => sum + e.amount);
+          final avgPerDay = total / now.day;
+
+          // Add up spending per category
+          final byCategory = <String, double>{};
+          for (final e in thisMonth) {
+            byCategory[e.category] = (byCategory[e.category] ?? 0) + e.amount;
+          }
+
+          return ListView(
+            padding: const EdgeInsets.all(16),
+            children: [
+              _SummaryCard(
+                total: total,
+                count: thisMonth.length,
+                avgPerDay: avgPerDay,
+              ),
+              const SizedBox(height: 24),
+
+              // Pie chart
+              Text('Spending by category', style: text.titleMedium),
+              const SizedBox(height: 12),
+              Card(
+                child: Padding(
+                  padding: const EdgeInsets.all(16),
+                  child: byCategory.isEmpty
+                      ? const Padding(
+                          padding: EdgeInsets.all(24),
+                          child: Text(
+                            'Add an expense to see your chart.',
+                            textAlign: TextAlign.center,
+                          ),
+                        )
+                      : CategoryPieChart(totals: byCategory),
+                ),
+              ),
+              const SizedBox(height: 24),
+
+              // Recent expenses
+              Text('Recent expenses', style: text.titleMedium),
+              const SizedBox(height: 8),
+              if (all.isEmpty)
+                const EmptyState(
+                  icon: Icons.savings_outlined,
+                  title: 'No expenses yet',
+                  message: 'Tap Add to record your first expense.',
+                )
+              else
+                ...all.take(5).map(
+                      (e) => ExpenseTile(expense: e, onTap: () => _openEdit(e)),
+                    ),
+            ],
+          );
+        },
+      ),
+    );
+  }
+}
+
+/// The big gradient card at the top.
+class _SummaryCard extends StatelessWidget {
+  final double total;
+  final int count;
+  final double avgPerDay;
+
+  const _SummaryCard({
+    required this.total,
+    required this.count,
+    required this.avgPerDay,
+  });
 
   @override
   Widget build(BuildContext context) {
     final colors = Theme.of(context).colorScheme;
     final text = Theme.of(context).textTheme;
+    final month = DateFormat('MMMM').format(DateTime.now());
+    final onCard = colors.onPrimary;
 
-    return Scaffold(
-      appBar: AppBar(title: const Text(AppConstants.appName)),
-      body: ListView(
-        padding: const EdgeInsets.all(16),
+    return Container(
+      padding: const EdgeInsets.all(20),
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(24),
+        gradient: LinearGradient(
+          colors: [colors.primary, colors.tertiary],
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+        ),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          // Monthly summary card
-          Container(
-            padding: const EdgeInsets.all(20),
-            decoration: BoxDecoration(
-              borderRadius: BorderRadius.circular(24),
-              gradient: LinearGradient(
-                colors: [colors.primary, colors.tertiary],
-                begin: Alignment.topLeft,
-                end: Alignment.bottomRight,
+          Text('Spent in $month',
+              style: text.bodyMedium?.copyWith(color: onCard)),
+          const SizedBox(height: 8),
+          Text(
+            formatMoney(total),
+            style: text.headlineLarge?.copyWith(
+              color: onCard,
+              fontWeight: FontWeight.bold,
+            ),
+          ),
+          const SizedBox(height: 16),
+          Row(
+            children: [
+              _MiniStat(label: 'Transactions', value: '$count', color: onCard),
+              const SizedBox(width: 24),
+              _MiniStat(
+                label: 'Avg / day',
+                value: formatMoney(avgPerDay.roundToDouble()),
+                color: onCard,
               ),
-            ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text('Spent this month',
-                    style: text.bodyMedium?.copyWith(color: colors.onPrimary)),
-                const SizedBox(height: 8),
-                Text(
-                  '${AppConstants.currency} 0',
-                  style: text.headlineLarge?.copyWith(
-                    color: colors.onPrimary,
-                    fontWeight: FontWeight.bold,
-                  ),
-                ),
-                const SizedBox(height: 12),
-                Text(
-                  'AI forecast will appear here',
-                  style: text.bodySmall?.copyWith(
-                    color: colors.onPrimary.withValues(alpha: 0.85),
-                  ),
-                ),
-              ],
-            ),
+            ],
           ),
-          const SizedBox(height: 24),
-
-          // Categories
-          Text('Categories', style: text.titleMedium),
           const SizedBox(height: 12),
-          Wrap(
-            spacing: 8,
-            runSpacing: 8,
-            children: kCategories
-                .map((c) => Chip(
-                      avatar: Icon(c.icon, size: 18, color: c.color),
-                      label: Text(c.name),
-                    ))
-                .toList(),
-          ),
-          const SizedBox(height: 24),
-
-          // Recent expenses
-          Text('Recent expenses', style: text.titleMedium),
-          const EmptyState(
-            icon: Icons.savings_outlined,
-            title: 'No expenses yet',
-            message: 'Tap Add to record your first expense.',
+          Text(
+            '🤖 AI month-end forecast coming soon',
+            style: text.bodySmall?.copyWith(
+              color: onCard.withValues(alpha: 0.85),
+            ),
           ),
         ],
       ),
+    );
+  }
+}
+
+class _MiniStat extends StatelessWidget {
+  final String label;
+  final String value;
+  final Color color;
+
+  const _MiniStat({
+    required this.label,
+    required this.value,
+    required this.color,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final text = Theme.of(context).textTheme;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(label,
+            style: text.bodySmall?.copyWith(color: color.withValues(alpha: 0.85))),
+        Text(value,
+            style: text.titleMedium
+                ?.copyWith(color: color, fontWeight: FontWeight.bold)),
+      ],
     );
   }
 }
