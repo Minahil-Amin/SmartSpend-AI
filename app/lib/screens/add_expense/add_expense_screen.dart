@@ -3,9 +3,12 @@ import '../../core/constants.dart';
 import '../../core/formatters.dart';
 import '../../models/expense.dart';
 import '../../services/expense_service.dart';
+import '../scan/scan_screen.dart';
 
 class AddExpenseScreen extends StatefulWidget {
-  /// null = add a new expense, not null = edit this expense
+  /// null            -> empty form (Add tab)
+  /// with an id      -> edit an existing expense
+  /// without an id   -> new expense pre-filled (e.g. from the scanner)
   final Expense? existing;
 
   const AddExpenseScreen({super.key, this.existing});
@@ -24,15 +27,17 @@ class _AddExpenseScreenState extends State<AddExpenseScreen> {
   DateTime _date = DateTime.now();
   bool _saving = false;
 
-  bool get _isEdit => widget.existing != null;
+  bool get _isEdit => widget.existing?.id != null;
+  bool get _isPrefilled => widget.existing != null && !_isEdit;
 
   @override
   void initState() {
     super.initState();
     final e = widget.existing;
     if (e != null) {
-      // Fill the form with the expense being edited
-      _amountCtrl.text = e.amount.toStringAsFixed(e.amount % 1 == 0 ? 0 : 2);
+      if (e.amount > 0) {
+        _amountCtrl.text = e.amount.toStringAsFixed(e.amount % 1 == 0 ? 0 : 2);
+      }
       _merchantCtrl.text = e.merchant;
       _noteCtrl.text = e.note;
       _category = e.category;
@@ -50,6 +55,13 @@ class _AddExpenseScreenState extends State<AddExpenseScreen> {
 
   void _showMessage(String msg) {
     ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(msg)));
+  }
+
+  void _openScanner() {
+    Navigator.push(
+      context,
+      MaterialPageRoute(builder: (_) => const ScanScreen()),
+    );
   }
 
   Future<void> _pickDate() async {
@@ -95,8 +107,12 @@ class _AddExpenseScreenState extends State<AddExpenseScreen> {
       } else {
         await expenseService.add(expense);
         if (!mounted) return;
-        _resetForm();
         _showMessage('Expense saved ✅');
+        if (_isPrefilled) {
+          Navigator.pop(context); // go back after saving a scanned receipt
+        } else {
+          _resetForm();
+        }
       }
     } catch (e) {
       if (!mounted) return;
@@ -136,7 +152,11 @@ class _AddExpenseScreenState extends State<AddExpenseScreen> {
 
     return Scaffold(
       appBar: AppBar(
-        title: Text(_isEdit ? 'Edit Expense' : 'Add Expense'),
+        title: Text(_isEdit
+            ? 'Edit Expense'
+            : _isPrefilled
+                ? 'Check & Save'
+                : 'Add Expense'),
         actions: [
           if (_isEdit)
             IconButton(
@@ -151,6 +171,19 @@ class _AddExpenseScreenState extends State<AddExpenseScreen> {
         child: ListView(
           padding: const EdgeInsets.all(16),
           children: [
+            // Scan button (only on the plain Add tab)
+            if (widget.existing == null) ...[
+              OutlinedButton.icon(
+                onPressed: _openScanner,
+                style: OutlinedButton.styleFrom(
+                  padding: const EdgeInsets.symmetric(vertical: 14),
+                ),
+                icon: const Icon(Icons.document_scanner_outlined),
+                label: const Text('Scan a receipt'),
+              ),
+              const SizedBox(height: 16),
+            ],
+
             // Amount
             TextFormField(
               controller: _amountCtrl,

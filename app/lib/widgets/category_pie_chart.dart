@@ -58,7 +58,10 @@ class CategoryPieChart extends StatelessWidget {
                 Icon(cat.icon, size: 18, color: cat.color),
                 const SizedBox(width: 8),
                 Expanded(child: Text(cat.name)),
-                Text('${percent.toStringAsFixed(0)}%', style: text.bodySmall),
+                Text(
+               percent > 0 && percent < 1 ? '<1%' : '${percent.toStringAsFixed(0)}%',
+                style: text.bodySmall,
+                  ),
                 const SizedBox(width: 12),
                 Text(
                   formatMoney(e.value),
