@@ -1,0 +1,8 @@
+fastapi
+uvicorn
+python-dotenv
+google-genai
+scikit-learn==1.7.2
+numpy==2.5.5
+scipy==1.18.1
+joblib==1.6.0
