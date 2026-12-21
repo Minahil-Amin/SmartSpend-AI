@@ -1,6 +1,7 @@
 """SmartSpend AI backend: our ML model + Gemini behind a simple API."""
 import json
 import os
+import re
 import time
 from pathlib import Path
 
@@ -18,6 +19,8 @@ from ml.forecast import forecast_month_total
 load_dotenv()  # reads GEMINI_API_KEY from the .env file
 
 BASE_DIR = Path(__file__).parent
+# Hindi (Devanagari) or Urdu (Arabic) script characters
+NON_LATIN = re.compile(r"[\u0600-\u06FF\u0900-\u097F]")
 CATEGORIES = [
     "Food", "Transport", "Shopping", "Bills",
     "Health", "Education", "Entertainment", "Other",
@@ -181,8 +184,12 @@ Receipt text:
 def coach(body: CoachIn):
     """Gemini: a friendly money coach that knows this month's spending."""
     prompt = f"""You are SmartSpend AI, a friendly money coach for young people in Pakistan.
-The currency is PKR (Rs.). Reply in the same language as the question
-(English or Roman Urdu). Keep it short: at most 4 bullet points or 80 words.
+The currency is PKR (Rs.).
+LANGUAGE RULE: If the question is written in English, reply ONLY in English.
+If it is written in Roman Urdu, reply ONLY in Roman Urdu. Never mix the two.
+Always write with English (Latin) letters only. Never use Hindi or Urdu script.
+Address the user in a gender-neutral way (do not say "bhai", "behen", "sir" or "madam").
+Keep it short: at most 4 bullet points or 80 words.
 Be practical and kind. Do not give investment advice.
 
 The user's spending this month (JSON):
@@ -191,4 +198,15 @@ The user's spending this month (JSON):
 Question: {body.question}"""
 
     response = ask_gemini(prompt)
-    return CoachOut(answer=(response.text or "").strip())
+    answer = (response.text or "").strip()
+
+    # Safety net: if Hindi/Urdu script slipped in, ask Gemini to rewrite it
+    if NON_LATIN.search(answer):
+        fix = ask_gemini(
+            "Rewrite the text below using only English (Latin) letters. "
+            "Keep the same meaning, the same language style and the bullet points. "
+            "Return only the rewritten text.\n\n" + answer
+        )
+        answer = (fix.text or answer).strip()
+
+    return CoachOut(answer=answer)
