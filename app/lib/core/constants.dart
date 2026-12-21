@@ -3,6 +3,9 @@ import 'package:flutter/material.dart';
 class AppConstants {
   static const String appName = 'SmartSpend AI';
   static const String currency = 'Rs.';
+
+  /// Backend address. 10.0.2.2 = "the laptop" when using the Android emulator.
+  static const String apiBaseUrl = 'http://10.0.2.2:8000';
 }
 
 class ExpenseCategory {

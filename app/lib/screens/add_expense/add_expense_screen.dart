@@ -1,7 +1,10 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import '../../core/constants.dart';
 import '../../core/formatters.dart';
 import '../../models/expense.dart';
+import '../../services/api_service.dart';
 import '../../services/expense_service.dart';
 import '../scan/scan_screen.dart';
 
@@ -27,6 +30,12 @@ class _AddExpenseScreenState extends State<AddExpenseScreen> {
   DateTime _date = DateTime.now();
   bool _saving = false;
 
+  // AI auto-category
+  Timer? _debounce;
+  String? _aiHint; // e.g. "AI suggests Transport (85% sure)"
+  bool _aiLoading = false;
+  bool _userPickedCategory = false; // if true, AI won't change the category
+
   bool get _isEdit => widget.existing?.id != null;
   bool get _isPrefilled => widget.existing != null && !_isEdit;
 
@@ -42,11 +51,13 @@ class _AddExpenseScreenState extends State<AddExpenseScreen> {
       _noteCtrl.text = e.note;
       _category = e.category;
       _date = e.date;
+      _userPickedCategory = true; // keep the category we were given
     }
   }
 
   @override
   void dispose() {
+    _debounce?.cancel();
     _amountCtrl.dispose();
     _merchantCtrl.dispose();
     _noteCtrl.dispose();
@@ -56,6 +67,38 @@ class _AddExpenseScreenState extends State<AddExpenseScreen> {
   void _showMessage(String msg) {
     ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(msg)));
   }
+
+  // ---------- AI auto-category ----------
+
+  /// Waits until the user stops typing for 0.7s, then asks the ML model.
+  void _onMerchantChanged(String text) {
+    _debounce?.cancel();
+    if (_userPickedCategory || text.trim().length < 3) return;
+    _debounce = Timer(
+      const Duration(milliseconds: 700),
+      () => _suggestCategory(text.trim()),
+    );
+  }
+
+  Future<void> _suggestCategory(String text) async {
+    setState(() => _aiLoading = true);
+    try {
+      final result = await apiService.categorize(text);
+      if (!mounted || _userPickedCategory) return;
+      setState(() {
+        if (result.confidence >= 0.4) _category = result.category;
+        _aiHint =
+            'AI suggests ${result.category} (${(result.confidence * 100).round()}% sure)';
+      });
+    } catch (_) {
+      // If the server is off, stay quiet and let the user pick manually.
+      if (mounted) setState(() => _aiHint = null);
+    } finally {
+      if (mounted) setState(() => _aiLoading = false);
+    }
+  }
+
+  // ---------- Actions ----------
 
   void _openScanner() {
     Navigator.push(
@@ -81,6 +124,8 @@ class _AddExpenseScreenState extends State<AddExpenseScreen> {
     setState(() {
       _category = kCategories.first.name;
       _date = DateTime.now();
+      _aiHint = null;
+      _userPickedCategory = false;
     });
   }
 
@@ -146,9 +191,12 @@ class _AddExpenseScreenState extends State<AddExpenseScreen> {
     Navigator.pop(context);
   }
 
+  // ---------- UI ----------
+
   @override
   Widget build(BuildContext context) {
     final text = Theme.of(context).textTheme;
+    final colors = Theme.of(context).colorScheme;
 
     return Scaffold(
       appBar: AppBar(
@@ -203,16 +251,42 @@ class _AddExpenseScreenState extends State<AddExpenseScreen> {
             ),
             const SizedBox(height: 16),
 
-            // Merchant
+            // Merchant (typing here triggers the AI)
             TextFormField(
               controller: _merchantCtrl,
               textCapitalization: TextCapitalization.words,
+              onChanged: _onMerchantChanged,
               decoration: const InputDecoration(
                 labelText: 'Where? (e.g. KFC, Careem, Daraz)',
                 prefixIcon: Icon(Icons.store_outlined),
                 border: OutlineInputBorder(),
               ),
             ),
+
+            // AI hint
+            if (_aiLoading || _aiHint != null)
+              Padding(
+                padding: const EdgeInsets.only(top: 8, left: 4),
+                child: Row(
+                  children: [
+                    _aiLoading
+                        ? const SizedBox(
+                            width: 14,
+                            height: 14,
+                            child: CircularProgressIndicator(strokeWidth: 2),
+                          )
+                        : Icon(Icons.auto_awesome,
+                            size: 16, color: colors.primary),
+                    const SizedBox(width: 6),
+                    Expanded(
+                      child: Text(
+                        _aiLoading ? 'AI is thinking...' : _aiHint!,
+                        style: text.bodySmall?.copyWith(color: colors.primary),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
             const SizedBox(height: 20),
 
             // Category
@@ -227,7 +301,10 @@ class _AddExpenseScreenState extends State<AddExpenseScreen> {
                         avatar: Icon(c.icon, size: 18, color: c.color),
                         label: Text(c.name),
                         selected: _category == c.name,
-                        onSelected: (_) => setState(() => _category = c.name),
+                        onSelected: (_) => setState(() {
+                          _category = c.name;
+                          _userPickedCategory = true;
+                        }),
                       ))
                   .toList(),
             ),
