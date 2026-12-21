@@ -17,7 +17,9 @@ def forecast_month_total(daily_totals, year, month):
     spent_so_far = float(cumulative[-1])
 
     # Too little data: just use the daily average
-    if days_so_far < 3:
+    spending_days = sum(1 for v in daily_totals if v > 0)
+    if days_so_far < 3 or spending_days < 5:
+        
         return spent_so_far / days_so_far * days_in_month
 
     # Fit a straight line: day number -> running total
